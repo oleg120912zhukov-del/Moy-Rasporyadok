@@ -1,0 +1,108 @@
+name: Build Android APK
+
+on:
+  push:
+    paths:
+      - "Moy_rasporyadok_FULL.zip"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extracted/Moy_rasporyadok/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Extract project archive
+        run: |
+          test -f Moy_rasporyadok_FULL.zip || { echo "Upload Moy_rasporyadok_FULL.zip to the repository root."; exit 1; }
+          mkdir -p extracted
+          unzip -o Moy_rasporyadok_FULL.zip -d extracted
+          test -f extracted/Moy_rasporyadok/package.json
+          test -f extracted/Moy_rasporyadok/widget/README.md
+
+      - name: Install dependencies and generate Android project
+        working-directory: extracted/Moy_rasporyadok
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Install native widget files
+        working-directory: extracted/Moy_rasporyadok
+        run: |
+          mkdir -p android/app/src/main/res/layout
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/java/ru/rasporyad/game
+          cp widget/widget_task.xml android/app/src/main/res/layout/
+          cp widget/widget_bg.xml android/app/src/main/res/drawable/
+          cp widget/widget_task_info.xml android/app/src/main/res/xml/
+          cp widget/TaskWidgetProvider.java android/app/src/main/java/ru/rasporyad/game/
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = Path("widget/AndroidManifest_snippet.xml").read_text(encoding="utf-8")
+          block = re.search(r"<receiver[\\s\\S]*?</receiver>", source)
+          if not block:
+              raise SystemExit("Widget receiver block not found in AndroidManifest_snippet.xml")
+          xml = manifest.read_text(encoding="utf-8")
+          if "ru.rasporyad.game.TaskWidgetProvider" not in xml and ".TaskWidgetProvider" not in xml:
+              pos = xml.rfind("</application>")
+              if pos < 0:
+                  raise SystemExit("No </application> in AndroidManifest.xml")
+              xml = xml[:pos] + block.group(0) + "\\n" + xml[pos:]
+              manifest.write_text(xml, encoding="utf-8")
+
+          values = Path("android/app/src/main/res/values")
+          values.mkdir(parents=True, exist_ok=True)
+          strings = values / "strings.xml"
+          if strings.exists():
+              xml = strings.read_text(encoding="utf-8")
+          else:
+              xml = '<?xml version="1.0" encoding="utf-8"?>\\n<resources>\\n</resources>\\n'
+          additions = [
+              ('widget_description', 'Текущее дело из распорядка'),
+              ('widget_name', 'Мой распорядок'),
+          ]
+          for name, value in additions:
+              if not re.search(r'<string\\s+name="' + re.escape(name) + r'"', xml):
+                  pos = xml.rfind("</resources>")
+                  if pos < 0:
+                      raise SystemExit("No </resources> in strings.xml")
+                  xml = xml[:pos] + f'    <string name="{name}">{value}</string>\\n' + xml[pos:]
+          strings.write_text(xml, encoding="utf-8")
+          PY
+
+      - name: Build debug APK
+        working-directory: extracted/Moy_rasporyadok/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Moy-Rasporyadok-debug-APK
+          path: extracted/Moy_rasporyadok/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
