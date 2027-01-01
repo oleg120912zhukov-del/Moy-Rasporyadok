@@ -21,8 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: extracted/Moy_rasporyadok/package-lock.json
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -62,15 +60,15 @@ jobs:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           source = Path("widget/AndroidManifest_snippet.xml").read_text(encoding="utf-8")
-          block = re.search(r"<receiver[\\s\\S]*?</receiver>", source)
+          block = re.search(r"<receiver[\s\S]*?</receiver>", source)
           if not block:
               raise SystemExit("Widget receiver block not found in AndroidManifest_snippet.xml")
           xml = manifest.read_text(encoding="utf-8")
-          if "ru.rasporyad.game.TaskWidgetProvider" not in xml and ".TaskWidgetProvider" not in xml:
+          if "TaskWidgetProvider" not in xml:
               pos = xml.rfind("</application>")
               if pos < 0:
                   raise SystemExit("No </application> in AndroidManifest.xml")
-              xml = xml[:pos] + block.group(0) + "\\n" + xml[pos:]
+              xml = xml[:pos] + block.group(0) + "\n" + xml[pos:]
               manifest.write_text(xml, encoding="utf-8")
 
           values = Path("android/app/src/main/res/values")
@@ -79,17 +77,17 @@ jobs:
           if strings.exists():
               xml = strings.read_text(encoding="utf-8")
           else:
-              xml = '<?xml version="1.0" encoding="utf-8"?>\\n<resources>\\n</resources>\\n'
+              xml = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n'
           additions = [
               ('widget_description', 'Текущее дело из распорядка'),
               ('widget_name', 'Мой распорядок'),
           ]
           for name, value in additions:
-              if not re.search(r'<string\\s+name="' + re.escape(name) + r'"', xml):
+              if not re.search(r'<string\s+name="' + re.escape(name) + r'"', xml):
                   pos = xml.rfind("</resources>")
                   if pos < 0:
                       raise SystemExit("No </resources> in strings.xml")
-                  xml = xml[:pos] + f'    <string name="{name}">{value}</string>\\n' + xml[pos:]
+                  xml = xml[:pos] + f'    <string name="{name}">{value}</string>\n' + xml[pos:]
           strings.write_text(xml, encoding="utf-8")
           PY
 
